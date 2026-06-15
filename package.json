@@ -1,0 +1,45 @@
+{
+  "name": "@sentimentor/pine-cli",
+  "version": "0.1.0",
+  "description": "Sentimentor PineNode CLI — run PineNode strategies, fetch market data, optimize parameters, and deploy to paper/live trading from your terminal.",
+  "bin": {
+    "sentimentor": "./dist/sentimentor.js"
+  },
+  "main": "./dist/sentimentor.js",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "dev": "tsx src/sentimentor.ts",
+    "build": "tsup",
+    "test": "node --test --import tsx/esm 'tests/**/*.test.ts'",
+    "clean": "rm -rf dist",
+    "prepublishOnly": "npm run clean && npm run build"
+  },
+  "keywords": [
+    "sentimentor",
+    "pinenode",
+    "pine-script",
+    "backtest",
+    "trading",
+    "cli"
+  ],
+  "author": "Sentimentor",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "kleur": "^4.1.5",
+    "open": "^10.0.4",
+    "prompts": "^2.4.2"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "@types/prompts": "^2.4.9",
+    "tsup": "^8.0.0",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3"
+  }
+}

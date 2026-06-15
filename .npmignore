@@ -1,0 +1,11 @@
+src/
+tests/
+tsup.config.ts
+tsconfig.json
+.gitignore
+.editorconfig
+*.log
+.vscode/
+.idea/
+.DS_Store
+node_modules/
