@@ -1,12 +1,15 @@
-// sentimentor pine run — local-only backtest. The Free-tier feature.
+// pn run backtest — local-or-remote backtest. Free-tier for the
+// bars-file form; --ticker / --sentimentor need Elite+.
 //
 // Variants:
-//   • `pine run <strategy> --bars file.json`            — fully local
-//   • `pine run <strategy> --bars file.json --sentimentor` — Pro: also
-//     injects fetched Sentimentor inputs (dark pool / options flow /
-//     sentiment) into the strategy before running.
-//   • `pine run <strategy> --ticker NVDA --days 365`    — Pro: fetches
-//     bars from Sentimentor's data feed instead of reading from disk.
+//   • `pn run backtest --strategy s.pinenode --bars file.json`
+//         — fully local, no API calls, works on every plan.
+//   • `pn run backtest --strategy s.pinenode --bars file.json --sentimentor`
+//         — Elite+: injects fetched Sentimentor inputs (dark pool /
+//           options flow / sentiment) into the strategy before running.
+//   • `pn run backtest --strategy s.pinenode --ticker NVDA --days 365`
+//         — Elite+: fetches bars from Sentimentor's data feed
+//           instead of reading from disk.
 //
 // The bare form (file-on-disk, no --sentimentor) runs entirely
 // offline so users can iterate against their own data without
@@ -23,8 +26,9 @@ import {
 } from '../auth/apiClient.js';
 import { requireCapability } from '../auth/requireCapability.js';
 import { loadBars, normalizeBar } from '../util/barsIo.js';
-import { loadStrategyCode } from '../util/strategyIo.js';
+import { resolveStrategySource } from '../util/strategyIo.js';
 import { printHumanReport } from '../util/reportFormat.js';
+import { anyChartRequested, ChartFlags, printRichReport } from '../util/richReport.js';
 import { ui } from '../util/ui.js';
 
 export interface RunOptions {
@@ -35,17 +39,34 @@ export interface RunOptions {
   timeframe?: string;
   capital: number;
   jsonOutput: boolean;
+  /** --rich shortcut: turns on every chart (line + bar + scatter + table).
+   *  Per-chart flags below override this — passing --rich AND --chart-bar
+   *  is the same as --rich alone. */
+  richOutput: boolean;
+  /** Individual chart-type toggles. When any of these is true (and
+   *  --json is not) the report renders through the braille chart
+   *  path with only the requested sections. */
+  chartFlags: ChartFlags;
   withSentimentor: boolean;
 }
 
 export async function runCommand(opts: RunOptions, cliVersion: string): Promise<number> {
   // ── 1) Strategy source ──────────────────────────────────────────
+  // resolveStrategySource tries the filesystem first, then falls back
+  // to the user's cloud library by ID or name. See util/strategyIo.ts
+  // for the exact resolution order.
   let code: string;
+  let sourceLabel: string;
   try {
-    code = loadStrategyCode(opts.strategyPath);
+    const resolved = await resolveStrategySource(opts.strategyPath, cliVersion);
+    code = resolved.code;
+    sourceLabel = resolved.label;
   } catch (e: any) {
     ui.error(`Could not read strategy: ${e?.message ?? e}`);
     return 1;
+  }
+  if (sourceLabel.startsWith('cloud:')) {
+    ui.info(`Loaded ${sourceLabel} from your cloud library.`);
   }
 
   // ── 2) Build the strategy instance ──────────────────────────────
@@ -123,6 +144,14 @@ export async function runCommand(opts: RunOptions, cliVersion: string): Promise<
 
   if (opts.jsonOutput) {
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+  } else if (opts.richOutput || anyChartRequested(opts.chartFlags)) {
+    // --rich turns every chart on. --chart-* flags render only the
+    // sections the caller asked for; the summary header is printed
+    // in both cases so the user never loses the top-level numbers.
+    const flags: ChartFlags = opts.richOutput
+      ? { line: true, bar: true, scatter: true, table: true }
+      : opts.chartFlags;
+    printRichReport(report, bars, flags);
   } else {
     printHumanReport(report);
   }

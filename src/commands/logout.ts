@@ -1,4 +1,4 @@
-// sentimentor pine logout — revoke the current PAT server-side and
+// pn logout — revoke the current PAT server-side and
 // delete the local credentials file. Safe to call when not logged in.
 
 import { revokeToken } from '../auth/apiClient.js';

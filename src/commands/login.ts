@@ -1,4 +1,4 @@
-// sentimentor pine login — paste-a-token flow (the v1 PAT model).
+// pn login — paste-a-token flow (the v1 PAT model).
 //
 // Why paste-a-token instead of OAuth device flow:
 //   • Half the implementation cost on both sides
@@ -6,7 +6,7 @@
 //   • Same security ceiling — both flows ultimately store a PAT-like
 //     opaque token on disk
 //
-// We open https://app.sentimentor.com/account/cli-tokens (where the
+// We open https://www.sentimentor.ai/account/cli-tokens (where the
 // user clicks "Generate token", sees the value once, and copies it),
 // then accept the pasted token at the CLI prompt. The token is
 // exchanged immediately so the user finds out within seconds whether
@@ -16,9 +16,14 @@ import { exchangeToken, fingerprint, WEB_BASE } from '../auth/apiClient.js';
 import { writeCredentials } from '../auth/credentialsStore.js';
 import { CREDENTIALS_PATH } from '../util/paths.js';
 import { openInBrowser } from '../util/browser.js';
+import { printBanner } from '../util/banner.js';
 import { ui } from '../util/ui.js';
 
 export async function loginCommand(cliVersion: string, presetToken?: string): Promise<number> {
+  // Big pixel-block PineNode banner up top so users see what they're
+  // logging into. Skipped when a token was pre-supplied because CI
+  // callers don't want ANSI escape sequences leaking into their logs.
+  if (!presetToken) printBanner(cliVersion);
   // CI / scripted flows can pass --token to skip the prompt + browser.
   let token = presetToken;
   if (!token) {
@@ -37,7 +42,7 @@ export async function loginCommand(cliVersion: string, presetToken?: string): Pr
     token = pasted.trim();
   }
   if (!token) {
-    ui.error('Empty token. Re-run `sentimentor pine login` to try again.');
+    ui.error('Empty token. Re-run `pn login` to try again.');
     return 1;
   }
 

@@ -6,7 +6,7 @@ import { defineConfig } from 'tsup';
 // the published npm package is fully self-contained — users don't
 // need the rest of the monorepo present after installing.
 export default defineConfig({
-  entry: ['src/sentimentor.ts'],
+  entry: ['src/pn.ts'],
   format: ['esm'],
   target: 'node18',
   splitting: false,
@@ -15,10 +15,10 @@ export default defineConfig({
   minify: false,
   bundle: true,
   // Prepend a shebang so the file is directly executable after
-  // npm-install-g links it into the user's PATH as `sentimentor`.
+  // npm-install-g links it into the user's PATH as `pn`.
   banner: { js: '#!/usr/bin/env node' },
   // tsup writes the bin entry without an executable bit by default —
   // mark it so npm's symlink doesn't trip on permissions.
-  onSuccess: 'chmod +x dist/sentimentor.js',
+  onSuccess: 'chmod +x dist/pn.js',
   outExtension: () => ({ js: '.js' }),
 });

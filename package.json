@@ -1,17 +1,18 @@
 {
-  "name": "@sentimentor/pine-cli",
-  "version": "0.1.0",
+  "name": "@sentimentor/pinenode-cli",
+  "version": "1.0.1",
   "description": "Sentimentor PineNode CLI — run PineNode strategies, fetch market data, optimize parameters, and deploy to paper/live trading from your terminal.",
+  "type": "module",
   "bin": {
-    "sentimentor": "./dist/sentimentor.js"
+    "pn": "dist/pn.js"
   },
-  "main": "./dist/sentimentor.js",
+  "main": "dist/pn.js",
   "files": [
     "dist",
     "README.md"
   ],
   "scripts": {
-    "dev": "tsx src/sentimentor.ts",
+    "dev": "tsx src/pn.ts",
     "build": "tsup",
     "test": "node --test --import tsx/esm 'tests/**/*.test.ts'",
     "clean": "rm -rf dist",

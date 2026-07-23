@@ -12,8 +12,12 @@ import type {
   VerifyResponse,
 } from './types.js';
 
-const DEFAULT_API_BASE = 'https://api.sentimentor.com';
-const DEFAULT_WEB_BASE = 'https://app.sentimentor.com';
+// Auth endpoints (/api/cli/auth/*, /api/cli/data/*, /api/cli/optimize,
+// /api/cli/strategies) live in sentimentor-api-auth, deployed at
+// auth.sentimentor.ai. Data.sentimentor.ai is the Polygon proxy —
+// pointing at it here returns "Route not found" on every /api/cli/*.
+const DEFAULT_API_BASE = 'https://auth.sentimentor.ai';
+const DEFAULT_WEB_BASE = 'https://www.sentimentor.ai';
 
 export const API_BASE = process.env.SENTIMENTOR_API_BASE || DEFAULT_API_BASE;
 export const WEB_BASE = process.env.SENTIMENTOR_WEB_BASE || DEFAULT_WEB_BASE;
@@ -75,7 +79,7 @@ async function request<T>(pathname: string, opts: RequestOptions = {}): Promise<
   const url = `${API_BASE}${pathname}`;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'User-Agent': `sentimentor-pine-cli/${process.env.npm_package_version ?? 'dev'}`,
+    'User-Agent': `sentimentor-pinenode-cli/${process.env.npm_package_version ?? 'dev'}`,
   };
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
 

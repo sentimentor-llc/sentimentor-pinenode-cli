@@ -1,20 +1,20 @@
-// sentimentor pine deploy — ship a strategy to paper / live trading.
+// pn run deploy — ship a strategy to paper / live trading.
 //
-//   • --paper → Pro tier. Strategy is started by the Sentimentor
+//   • --paper → Elite+. Strategy is started by the Sentimentor
 //     deploy service against a paper-trading broker account
 //     (Alpaca paper by default).
-//   • --live  → Enterprise tier. Same flow but against real-money
+//   • --live  → Trader only. Same flow but against real-money
 //     execution. The CLI prompts for an explicit confirmation
 //     before sending the request — `--yes` skips the prompt for
 //     CI / automation.
 //
 // The server is the source of truth for the deployment lifecycle:
 // the CLI just submits + prints the deployment id, then exits.
-// `sentimentor pine deploy stop <id>` tears it down later.
+// `pn run deploy stop <id>` tears it down later.
 
 import { deployStrategy, stopDeployment } from '../auth/apiClient.js';
 import { requireCapability } from '../auth/requireCapability.js';
-import { loadStrategyCode } from '../util/strategyIo.js';
+import { resolveStrategySource } from '../util/strategyIo.js';
 import { ui } from '../util/ui.js';
 
 export interface DeployOptions {
@@ -35,7 +35,11 @@ export async function deployCommand(opts: DeployOptions, cliVersion: string): Pr
 
   let code: string;
   try {
-    code = loadStrategyCode(opts.strategyPath);
+    const resolved = await resolveStrategySource(opts.strategyPath, cliVersion);
+    code = resolved.code;
+    if (resolved.label.startsWith('cloud:')) {
+      ui.info(`Loaded ${resolved.label} from your cloud library.`);
+    }
   } catch (e: any) {
     ui.error(`Could not read strategy: ${e?.message ?? e}`);
     return 1;
@@ -73,12 +77,12 @@ export async function deployCommand(opts: DeployOptions, cliVersion: string): Pr
 
   ui.success(`Deployment ${res.deploymentId} ${res.status}`);
   ui.dim(`Broker account: ${res.brokerAccountId}`);
-  ui.dim(`Stop with: sentimentor pine deploy stop ${res.deploymentId}`);
+  ui.dim(`Stop with: pn run deploy stop ${res.deploymentId}`);
   return 0;
 }
 
 /** Tear down a running deployment. Invoked as
- *  `sentimentor pine deploy stop <id>`. Gated under the same
+ *  `pn run deploy stop <id>`. Gated under the same
  *  capability the deployment was started with (paper or live),
  *  fetched fresh from the server so the user's plan changes since
  *  the deploy don't strand them with no way to stop. */

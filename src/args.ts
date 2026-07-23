@@ -1,17 +1,21 @@
 // Tiny arg-parser tailored to this CLI's surface. Intentionally not
 // commander/yargs — we want a single-file dependency footprint, no
 // auto-generated help that drifts from our hand-written README, and
-// fine control over how `pine <subcommand>` dispatches.
+// fine control over how `pn <subcommand>` dispatches.
 //
 // Grammar:
-//   sentimentor pine <subcommand> [positional…] [--flag] [--key value]
+//   pn <subcommand> [positional…] [--flag] [--key value]
+//
+// A leading `pine` token is also tolerated for backward compat with
+// the 0.1.x invocation style (`sentimentor pine <subcommand>`).
 //
 // Flags are detected by `--` prefix. A flag with no value following
 // it (or followed by another `--flag`) is boolean true. Otherwise
 // the next token is its value.
 
 export interface ParsedArgs {
-  /** First positional after `pine`. e.g. "run", "login", "deploy". */
+  /** First positional after the (optional) `pine` shim. e.g. "run",
+   *  "login", "deploy". */
   subcommand: string | null;
   /** Remaining positionals in order. */
   positionals: string[];
@@ -22,9 +26,9 @@ export interface ParsedArgs {
 
 export function parseArgs(argv: string[]): ParsedArgs {
   // argv[0] is node, argv[1] is the script. Skip those AND a leading
-  // "pine" so users typing `sentimentor pine run` AND `sentimentor
-  // run` both work — `pine` is just a namespace marker that survives
-  // from the legacy CLI invocation.
+  // "pine" so users typing `pn pine run` AND `pn run` both work —
+  // `pine` is a legacy namespace marker preserved for backward compat
+  // with 0.1.x's `sentimentor pine <verb>` invocation style.
   const rest = argv.slice(2);
   if (rest[0] === 'pine') rest.shift();
 

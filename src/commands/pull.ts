@@ -1,4 +1,4 @@
-// sentimentor pine pull — download a strategy from the user's cloud
+// pn run pull — download a strategy from the user's cloud
 // library to a local file. Free (you only see your own strategies,
 // and reading them is the unblocking-low-friction default).
 //
@@ -27,7 +27,7 @@ export async function pullCommand(opts: PullOptions, cliVersion: string): Promis
     try {
       const res = await listStrategies(creds.token);
       if (res.strategies.length === 0) {
-        ui.plain('No strategies saved yet. Push one with `sentimentor pine push <file>`.');
+        ui.plain('No strategies saved yet. Push one with `pn run push --strategy <file>`.');
         return 0;
       }
       ui.plain('');

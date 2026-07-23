@@ -30,7 +30,7 @@ export async function requireCapability(
   cliVersion: string,
 ): Promise<Credentials> {
   const creds = await readCredentials();
-  if (!creds) throw new NeedsLoginError('Run "sentimentor pine login" to connect this CLI to your Sentimentor account.');
+  if (!creds) throw new NeedsLoginError('Run "pn login" to connect this CLI to your Sentimentor account.');
 
   // Subscription expiry is a hard wall — if the plan lapsed, refresh
   // unconditionally so the user gets a fresh capability map.

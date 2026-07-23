@@ -6,6 +6,15 @@
 //   • Interactive prompts via `prompts` — wrapped so we can swap the
 //     impl later (e.g. for non-interactive CI usage with --token).
 //   • Status banners (✓ / ✗ / ▸) that look the same everywhere.
+//
+// Stream policy (Unix convention — matches curl / git / docker):
+//   • stdout is the DATA path. Only `plain()` writes there, and
+//     commands like `pn run fetch` (JSON dump) or `pn run backtest
+//     --json` write structured payloads there via `process.stdout`.
+//   • stderr is the STATUS path. Progress spinners, informational
+//     banners, warnings, and errors go here so a downstream pipe
+//     (`pn run fetch … | jq`) only sees the data. Also true for the
+//     "success" banner — it's a status message, not a value.
 
 import kleur from 'kleur';
 import prompts from 'prompts';
@@ -19,13 +28,13 @@ export const ui = {
   c: stylize,
 
   success(msg: string): void {
-    process.stdout.write(`${stylize.green('✓')} ${msg}\n`);
+    process.stderr.write(`${stylize.green('✓')} ${msg}\n`);
   },
   error(msg: string): void {
     process.stderr.write(`${stylize.red('✗')} ${msg}\n`);
   },
   info(msg: string): void {
-    process.stdout.write(`${stylize.blue('▸')} ${msg}\n`);
+    process.stderr.write(`${stylize.blue('▸')} ${msg}\n`);
   },
   warn(msg: string): void {
     process.stderr.write(`${stylize.yellow('!')} ${msg}\n`);
@@ -34,7 +43,7 @@ export const ui = {
     process.stdout.write(`${msg}\n`);
   },
   dim(msg: string): void {
-    process.stdout.write(`${stylize.gray(msg)}\n`);
+    process.stderr.write(`${stylize.gray(msg)}\n`);
   },
 
   /** Prompt the user for free-text input (password-masked when

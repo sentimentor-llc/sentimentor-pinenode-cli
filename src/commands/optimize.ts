@@ -1,5 +1,5 @@
-// sentimentor pine optimize — grid-search the strategy's `pn.param(...)`
-// declarations on Sentimentor's optimizer service. Pro feature.
+// pn run optimize — grid-search the strategy's `pn.param(...)`
+// declarations on Sentimentor's optimizer service. Elite+ feature.
 //
 // The CLI ships the source + grid spec to the server; results come
 // back ranked by Sharpe ratio (default — overridable later). The
@@ -10,7 +10,7 @@
 
 import { runOptimizer } from '../auth/apiClient.js';
 import { requireCapability } from '../auth/requireCapability.js';
-import { loadStrategyCode } from '../util/strategyIo.js';
+import { resolveStrategySource } from '../util/strategyIo.js';
 import { formatPercent } from '../util/reportFormat.js';
 import { ui } from '../util/ui.js';
 import * as fs from 'node:fs';
@@ -35,7 +35,11 @@ export async function optimizeCommand(opts: OptimizeOptions, cliVersion: string)
 
   let code: string;
   try {
-    code = loadStrategyCode(opts.strategyPath);
+    const resolved = await resolveStrategySource(opts.strategyPath, cliVersion);
+    code = resolved.code;
+    if (resolved.label.startsWith('cloud:')) {
+      ui.info(`Loaded ${resolved.label} from your cloud library.`);
+    }
   } catch (e: any) {
     ui.error(`Could not read strategy: ${e?.message ?? e}`);
     return 1;

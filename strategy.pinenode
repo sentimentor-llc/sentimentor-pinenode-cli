@@ -1,0 +1,19 @@
+// Sample PineNode strategy — SMA cross with tuneable periods.
+// Buy when the fast SMA crosses ABOVE the slow SMA, sell when it
+// crosses BELOW. Enough to smoke-test `pn run --bars bars.json`.
+
+pn.name('SMA Cross (smoke test)');
+
+const fastPeriod = pn.param('Fast Period', 20, 5, 50, 5);
+const slowPeriod = pn.param('Slow Period', 50, 20, 200, 10);
+
+const fast = new SMA(fastPeriod);
+const slow = new SMA(slowPeriod);
+
+pn.onBar(({ series, buy, sell, crossOver, crossUnder }) => {
+  fast.next(series);
+  slow.next(series);
+
+  if (crossOver(fast, slow)) buy();
+  else if (crossUnder(fast, slow)) sell();
+});

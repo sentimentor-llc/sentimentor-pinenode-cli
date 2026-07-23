@@ -1,5 +1,5 @@
-// sentimentor pine push — upload a local strategy file to the user's
-// cloud library. Pro feature.
+// pn run push — upload a local strategy file to the user's
+// cloud library. Elite+ feature.
 
 import * as fs from 'node:fs';
 import { pushStrategy } from '../auth/apiClient.js';
@@ -29,7 +29,7 @@ export async function pushCommand(opts: PushOptions, cliVersion: string): Promis
   try {
     const res = await pushStrategy(creds.token, name, code);
     ui.success(`Saved as id=${res.id}`);
-    ui.dim(`Pull elsewhere with: sentimentor pine pull ${res.id}`);
+    ui.dim(`Pull elsewhere with: pn run pull ${res.id}`);
     return 0;
   } catch (e: any) {
     ui.error(`Push failed: ${e?.message ?? e}`);
