@@ -13,6 +13,7 @@ import { requireCapability } from '../auth/requireCapability.js';
 import { resolveStrategySource } from '../util/strategyIo.js';
 import { formatPercent } from '../util/reportFormat.js';
 import { ui } from '../util/ui.js';
+import type { Market } from '../util/market.js';
 import * as fs from 'node:fs';
 
 export interface OptimizeOptions {
@@ -28,6 +29,9 @@ export interface OptimizeOptions {
    *  omitted, the server falls back to the bounds declared in the
    *  param() calls themselves. */
   gridPath?: string;
+  /** Asset class — the optimizer service fetches bars server-side
+   *  from the same market-routed endpoints the CLI does. */
+  market?: Market;
 }
 
 export async function optimizeCommand(opts: OptimizeOptions, cliVersion: string): Promise<number> {
@@ -65,6 +69,7 @@ export async function optimizeCommand(opts: OptimizeOptions, cliVersion: string)
       days: opts.days,
       capital: opts.capital,
       paramGrid,
+      market: opts.market,
     });
   } catch (e: any) {
     ui.error(`Optimizer failed: ${e?.message ?? e}`);

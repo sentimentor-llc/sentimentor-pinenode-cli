@@ -66,7 +66,7 @@ export async function requireCapability(
     throw new UpgradeRequiredError(
       capability,
       tierForCapability(capability),
-      `${WEB_BASE}/billing`,
+      WEB_BASE,
       refreshed.subscription.tier,
     );
   }

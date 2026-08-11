@@ -1,74 +1,94 @@
-# @sentimentor/pine-cli
+# @sentimentor/pinenode-cli
 
 The PineNode command-line interface. Run PineNode strategies, fetch market data, optimize parameters, and deploy to paper / live trading — all from your terminal.
 
 ## Install
 
 ```bash
-npm install -g @sentimentor/pine-cli
+npm install -g @sentimentor/pinenode-cli
 ```
 
-This installs a `sentimentor` binary. The `pine` keyword is the CLI's namespace:
+This installs a `pn` binary.
 
 ```bash
-sentimentor pine help
+pn help
 ```
 
-(Plain `sentimentor run ...` also works — the `pine` prefix is optional.)
+Everything runs under `pn <verb>`. The longer `pn run <verb>` form is also accepted for backwards compatibility with the 1.0 docs.
 
 ## Authentication
 
 The CLI is free to install. Most features need a Sentimentor account:
 
 ```bash
-sentimentor pine login
+pn login
 ```
 
 That opens https://app.sentimentor.com/account/cli-tokens. Click **Generate token**, copy the value, paste it back at the CLI prompt. The token is stored in `~/.config/sentimentor/credentials.json` (mode 600). To check what's saved:
 
 ```bash
-sentimentor pine whoami
+pn whoami
 ```
 
 Sign out (revokes the token server-side too):
 
 ```bash
-sentimentor pine logout
+pn logout
 ```
 
 ## Commands
 
-### Backtest (`pine run`)
+### Backtest (`pn backtest`)
 
 Local backtest against your own data — **free**:
 
 ```bash
-sentimentor pine run strategy.pinenode --bars bars.json
-sentimentor pine run strategy.pine     --bars bars.csv --capital 25000 --json
+pn backtest --strategy strategy.pinenode --bars bars.json
+pn backtest --strategy strategy.pine     --bars bars.csv --capital 25000 --json
 ```
+
+`--strategy` defaults to `./strategy.pinenode` when omitted.
 
 Fetched bars + optional Sentimentor inputs — **Pro**:
 
 ```bash
-sentimentor pine run strategy.pinenode --ticker NVDA --days 365 --timeframe 1d
-sentimentor pine run strategy.pinenode --ticker NVDA --sentimentor
+pn backtest --strategy strategy.pinenode --ticker NVDA --days 365 --timeframe 1d
+pn backtest --strategy strategy.pinenode --ticker NVDA --sentimentor
 ```
 
-### Data (`pine fetch`)
+### Data (`pn fetch`)
 
 Pull historical OHLCV bars to disk — **Pro**:
 
 ```bash
-sentimentor pine fetch --ticker AAPL --days 730 --timeframe 1d --out aapl.json
+pn fetch --ticker AAPL --days 730 --timeframe 1d --out aapl.json
 ```
 
-### Optimize (`pine optimize`)
+Without `--out`, the bars stream as JSON to stdout so you can pipe them into other tools.
 
-Grid-search every `pn.param(...)` declaration in the strategy on Sentimentor's optimizer service — **Pro**:
+#### Market selection (new in 1.2.0)
+
+`fetch`, `backtest --ticker`, and `optimize` all target the **stocks** market by default (which also covers ETFs like SPY / QQQ / GLD). Pick a different asset class with one of these mutually-exclusive flags:
+
+| Flag         | Class            | Example                                       |
+| ------------ | ---------------- | --------------------------------------------- |
+| _(none)_     | Stocks & ETFs    | `pn fetch --ticker AAPL`                      |
+| `--crypto`   | Cryptocurrency   | `pn fetch --ticker BTCUSD --crypto`           |
+| `--forex`    | Forex pairs      | `pn fetch --ticker EURUSD --forex`            |
+| `--indices`  | Market indices   | `pn fetch --ticker SPX --indices`             |
+
+Symbols are always in the bare form — the CLI adds Polygon's `X:` / `C:` / `I:` prefix behind the scenes based on the market flag. Only one market flag may be set at a time; passing more than one is a validation error.
+
+When a `fetch` on the stocks market returns zero bars, the CLI prints a hint suggesting the crypto/forex/indices flag — a common mistake is running `pn fetch --ticker BTCUSD` and getting nothing back because BTCUSD is not a stock.
+
+### Optimize (`pn optimize`)
+
+Grid-search every `pn.param(...)` declaration in the strategy on Sentimentor's optimizer service — **Elite**:
 
 ```bash
-sentimentor pine optimize strategy.pinenode --ticker NVDA --days 365
-sentimentor pine optimize strategy.pinenode --ticker NVDA --grid grid.json --json
+pn optimize --ticker NVDA --days 365
+pn optimize --ticker BTCUSD --days 365 --crypto
+pn optimize --strategy strategy.pinenode --ticker NVDA --grid grid.json --json
 ```
 
 `grid.json` shape:
@@ -82,35 +102,35 @@ sentimentor pine optimize strategy.pinenode --ticker NVDA --grid grid.json --jso
 
 When `--grid` is omitted, the optimizer uses the bounds declared in each `pn.param(...)` call.
 
-### Cloud library (`pine push` / `pull`)
+### Cloud library (`pn push` / `pn pull`)
 
-Round-trip strategies through your Sentimentor cloud library — **Pro**:
+Round-trip strategies through your Sentimentor cloud library — **Elite**:
 
 ```bash
-sentimentor pine push strategy.pinenode --name "NVDA EMA Cross"
-sentimentor pine pull                         # list saved strategies
-sentimentor pine pull <id> --out strat.pinenode
+pn push --name "NVDA EMA Cross"
+pn pull                              # list saved strategies
+pn pull <id> --out strat.pinenode
 ```
 
-### Deploy (`pine deploy`)
+### Deploy (`pn deploy`) — CLI v2.0 (October)
 
-Paper trading — **Pro**:
+Paper trading — **Trader**:
 
 ```bash
-sentimentor pine deploy strategy.pinenode --ticker NVDA --paper --capital 10000
+pn deploy --strategy strategy.pinenode --ticker NVDA --paper --capital 10000
 ```
 
-Live trading — **Enterprise** (prompts for confirmation unless `--yes`):
+Live trading — **Trader** (prompts for confirmation unless `--yes`):
 
 ```bash
-sentimentor pine deploy strategy.pinenode --ticker NVDA --live --capital 5000 \
+pn deploy --strategy strategy.pinenode --ticker NVDA --live --capital 5000 \
   --stop-loss-pct 2 --take-profit-pct 6 --position-size-pct 25 --yes
 ```
 
 Stop a running deployment:
 
 ```bash
-sentimentor pine deploy stop <deployment-id>
+pn deploy stop <deployment-id>
 ```
 
 ## File formats
@@ -148,7 +168,7 @@ time,open,high,low,close,volume
 | 2 | Strategy failed to load (transpile / sandbox error) |
 | 3 | Backtest threw at runtime |
 | 4 | Upgrade required — your plan doesn't include this command |
-| 5 | Not logged in — run `sentimentor pine login` |
+| 5 | Not logged in — run `pn login` |
 | 6 | API error from `api.sentimentor.com` |
 | 99 | Unexpected CLI bug — please file an issue |
 
@@ -163,16 +183,18 @@ time,open,high,low,close,volume
 
 ## Capabilities matrix
 
-| Command | Free | Pro | Enterprise |
+Aligned with `cliAuthService.ts` in the auth service.
+
+| Command | Pro | Elite | Trader |
 |---|---|---|---|
 | `login` / `logout` / `whoami` / `help` | ✓ | ✓ | ✓ |
-| `run --bars <file>` | ✓ | ✓ | ✓ |
-| `run --ticker` / `fetch` | | ✓ | ✓ |
-| `run --sentimentor` | | ✓ | ✓ |
+| `backtest --bars <file>` (local, offline) | ✓ | ✓ | ✓ |
+| `backtest --ticker` / `fetch` (cloud bar data) | | ✓ | ✓ |
+| `backtest --sentimentor` (dark pool / options flow / sentiment inputs) | | ✓ | ✓ |
 | `optimize` | | ✓ | ✓ |
-| `push` / `pull` | | ✓ | ✓ |
-| `deploy --paper` | | ✓ | ✓ |
-| `deploy --live` | | | ✓ |
+| `push` / `pull` (cloud strategy library) | | ✓ | ✓ |
+| `deploy --paper` | | | ✓ (2.0 — October) |
+| `deploy --live` | | | ✓ (2.0 — October) |
 
 ## License
 

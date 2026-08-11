@@ -104,7 +104,7 @@ async function request<T>(pathname: string, opts: RequestOptions = {}): Promise<
       throw new UpgradeRequiredError(
         payload.feature ?? 'unknown',
         payload.requiredTier ?? 'pro',
-        payload.upgradeUrl ?? `${WEB_BASE}/billing`,
+        payload.upgradeUrl ?? WEB_BASE,
         payload.currentTier ?? 'free',
       );
     }
@@ -156,6 +156,10 @@ export interface FetchBarsParams {
   ticker: string;
   days: number;
   timeframe: string;
+  /** Asset class — defaults to 'stocks' server-side when omitted.
+   *  Older CLI clients (1.1.x and earlier) don't send this field.
+   *  See src/util/market.ts for the resolver + docs. */
+  market?: 'stocks' | 'crypto' | 'forex' | 'indices';
 }
 export interface FetchBarsResponse {
   bars: Array<{ time: number; open: number; high: number; low: number; close: number; volume: number }>;
@@ -192,6 +196,10 @@ export interface OptimizeJobParams {
   days: number;
   capital: number;
   paramGrid?: Record<string, { min: number; max: number; step: number }>;
+  /** Same semantics as FetchBarsParams.market — the optimizer service
+   *  fetches bars server-side, so it needs to know which asset class to
+   *  hit. Older CLI clients omit this and default to 'stocks'. */
+  market?: 'stocks' | 'crypto' | 'forex' | 'indices';
 }
 export interface OptimizeJobResponse {
   jobId: string;

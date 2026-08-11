@@ -30,6 +30,7 @@ import { resolveStrategySource } from '../util/strategyIo.js';
 import { printHumanReport } from '../util/reportFormat.js';
 import { anyChartRequested, ChartFlags, printRichReport } from '../util/richReport.js';
 import { ui } from '../util/ui.js';
+import type { Market } from '../util/market.js';
 
 export interface RunOptions {
   strategyPath: string;
@@ -48,6 +49,9 @@ export interface RunOptions {
    *  path with only the requested sections. */
   chartFlags: ChartFlags;
   withSentimentor: boolean;
+  /** Asset class for --ticker fetch. Ignored when --bars is set (a
+   *  file on disk is asset-class-agnostic). */
+  market?: Market;
 }
 
 export async function runCommand(opts: RunOptions, cliVersion: string): Promise<number> {
@@ -91,11 +95,14 @@ export async function runCommand(opts: RunOptions, cliVersion: string): Promise<
     const creds = await requireCapability('fetchHistoricalData', cliVersion);
     const days = opts.days ?? 365;
     const timeframe = opts.timeframe ?? '1d';
-    ui.info(`Fetching ${days}d of ${timeframe} bars for ${opts.ticker}…`);
+    const market: Market = opts.market ?? 'stocks';
+    const marketLabel = market === 'stocks' ? '' : ` (${market})`;
+    ui.info(`Fetching ${days}d of ${timeframe} bars for ${opts.ticker}${marketLabel}…`);
     const data = await fetchHistoricalBars(creds.token, {
       ticker: opts.ticker,
       days,
       timeframe,
+      market,
     });
     bars = data.bars.map(b => normalizeBar({ ...b, symbol: data.symbol, timeframe: data.timeframe }));
   } else {

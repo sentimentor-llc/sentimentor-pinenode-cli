@@ -32,6 +32,23 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const rest = argv.slice(2);
   if (rest[0] === 'pine') rest.shift();
 
+  // Normalize the front-of-argv --help/-h/--version/-v aliases so they
+  // become the subcommand instead of being parsed as bare flags. Without
+  // this, `pn --version` produces flags={version:'true'} + subcommand=null,
+  // which falls through to printUsage() and prints the full help text
+  // instead of just the version string. Only applies to the FIRST token
+  // so that `pn login --help` still routes to the login handler (whose
+  // caller decides what --help means in that context).
+  const FRONT_ALIASES: Record<string, string> = {
+    '--help': 'help',
+    '-h': 'help',
+    '--version': 'version',
+    '-v': 'version',
+  };
+  if (rest[0] && FRONT_ALIASES[rest[0]]) {
+    rest[0] = FRONT_ALIASES[rest[0]];
+  }
+
   const positionals: string[] = [];
   const flags: Record<string, string> = {};
   for (let i = 0; i < rest.length; i++) {

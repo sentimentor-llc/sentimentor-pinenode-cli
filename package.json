@@ -1,6 +1,6 @@
 {
   "name": "@sentimentor/pinenode-cli",
-  "version": "1.0.1",
+  "version": "1.2.0",
   "description": "Sentimentor PineNode CLI — run PineNode strategies, fetch market data, optimize parameters, and deploy to paper/live trading from your terminal.",
   "type": "module",
   "bin": {

@@ -7,14 +7,18 @@
 //
 // Command surface (1.0):
 //   • Auth is top-level:      pn login | logout | whoami
-//   • Everything else runs under an explicit sub-verb:
-//       pn run backtest [--strategy <file>] --bars <file> | --ticker …
-//       pn run fetch    --ticker <symbol> --out <file>
-//       pn run optimize [--strategy <file>] --ticker <symbol>
-//       pn run push     [--strategy <file>] [--name "…"]
-//       pn run pull     [<id>] [--out <file>]
-//       pn run deploy   [--strategy <file>] --ticker <symbol> --paper|--live
-//       pn run deploy stop <deployment-id>
+//   • Functional verbs accept BOTH `pn <verb>` and `pn run <verb>`:
+//       pn fetch    --ticker <symbol> --out <file>      (or `pn run fetch …`)
+//       pn backtest [--strategy <file>] --bars <file>   (or `pn run backtest …`)
+//       pn optimize [--strategy <file>] --ticker <symbol>
+//       pn push     [--strategy <file>] [--name "…"]
+//       pn pull     [<id>] [--out <file>]
+//       pn deploy   [--strategy <file>] --ticker <symbol> --paper|--live
+//       pn deploy stop <deployment-id>
+//   • The top-level shorthand was added 2026-07-29 to match how the
+//     landing page markets the CLI (`pn fetch --ticker AAPL --days 30`
+//     etc.). The `pn run <verb>` form is kept for backcompat — any
+//     scripts written against the 1.0 surface keep working.
 //   • `--strategy` is optional — when omitted, the CLI reads
 //     `./strategy.pinenode` from the cwd. `--strategy other.pinenode`
 //     overrides the default. See util/strategyIo.ts::resolveStrategyPath.
@@ -23,6 +27,7 @@ import { parseArgs, flagInt, flagBool, flagStr } from './args.js';
 import { printUsage, VERSION } from './usage.js';
 import { ui } from './util/ui.js';
 import { DEFAULT_STRATEGY_PATH, resolveStrategyPath } from './util/strategyIo.js';
+import { resolveMarket } from './util/market.js';
 import { ApiError, NeedsLoginError, UpgradeRequiredError } from './auth/apiClient.js';
 
 import { loginCommand } from './commands/login.js';
@@ -37,16 +42,24 @@ import { deployCommand, deployStopCommand } from './commands/deploy.js';
 
 async function main(): Promise<number> {
   const args = parseArgs(process.argv);
-  if (!args.subcommand || args.subcommand === 'help' || args.subcommand === '--help' || args.subcommand === '-h') {
+  // parseArgs normalizes front-of-argv --help/-h/--version/-v to the
+  // bare 'help'/'version' subcommand — see args.ts. That's why the
+  // dashed variants aren't listed here anymore.
+  if (!args.subcommand || args.subcommand === 'help') {
     printUsage();
     return 0;
   }
-  if (args.subcommand === 'version' || args.subcommand === '--version' || args.subcommand === '-v') {
+  if (args.subcommand === 'version') {
     process.stdout.write(`${VERSION}\n`);
     return 0;
   }
 
   const { positionals, flags } = args;
+
+  // Functional verbs that are accepted BOTH at the top level
+  // (`pn fetch`, `pn optimize`, …) and after `pn run` (`pn run fetch`,
+  // …). Everything past the verb is that verb's own positional list.
+  const FUNCTIONAL_VERBS = new Set(['backtest', 'fetch', 'optimize', 'push', 'pull', 'deploy']);
 
   switch (args.subcommand) {
     // ── Auth (top-level) ────────────────────────────────────────────
@@ -57,46 +70,55 @@ async function main(): Promise<number> {
     case 'whoami':
       return whoamiCommand(VERSION, { refresh: flagBool(flags, 'refresh') });
 
-    // ── run <verb> — every functional command ───────────────────────
-    // The `run` verb is a dispatcher over sub-verbs so each script
-    // reads as "pn run <what-you-want-to-do>" rather than passing a
-    // file path where a verb belongs.
-    case 'run':
-      return dispatchRun(positionals, flags);
+    // ── `pn run <verb>` — explicit sub-verb form ────────────────────
+    // Kept for backcompat with 1.0 documentation. The first positional
+    // becomes the sub-verb; everything past it is that verb's positional
+    // list. See dispatchVerb() below for the actual per-verb logic.
+    case 'run': {
+      const verb = positionals[0];
+      const rest = positionals.slice(1);
+      if (!verb) {
+        ui.error('Usage: pn run <backtest|fetch|optimize|push|pull|deploy> [options]');
+        return 1;
+      }
+      return dispatchVerb(verb, rest, flags);
+    }
 
     default:
+      // ── `pn <verb>` — top-level shorthand ─────────────────────────
+      // Added 2026-07-29 so the CLI matches how the landing page
+      // markets it. Anything in FUNCTIONAL_VERBS resolves through the
+      // same dispatcher as `pn run <verb>` — no code duplication.
+      if (FUNCTIONAL_VERBS.has(args.subcommand)) {
+        return dispatchVerb(args.subcommand, positionals, flags);
+      }
       ui.error(`Unknown command: ${args.subcommand}`);
       printUsage(process.stderr);
       return 1;
   }
 }
 
-/** Dispatch the sub-verb that follows `pn run`. The first positional
- *  becomes the sub-verb (backtest / fetch / optimize / push / pull /
- *  deploy); everything past it is that sub-verb's own positional
- *  list. Strategy files ride on `--strategy` — not a positional —
- *  so the sub-verb slot always names a functionality. */
-async function dispatchRun(
-  positionals: string[],
+/** Dispatch a functional verb (backtest / fetch / optimize / push /
+ *  pull / deploy). Reached from BOTH `pn <verb>` and `pn run <verb>` —
+ *  both forms route here so there's a single source of truth for the
+ *  per-verb options + validation. Strategy files ride on `--strategy`
+ *  (not a positional) so the verb slot always names functionality. */
+async function dispatchVerb(
+  verb: string,
+  rest: string[],
   flags: Record<string, string>,
 ): Promise<number> {
-  const verb = positionals[0];
-  const rest = positionals.slice(1);
-
-  if (!verb) {
-    ui.error('Usage: pn run <backtest|fetch|optimize|push|pull|deploy> [options]');
-    return 1;
-  }
-
   switch (verb) {
     // ── Backtest ───────────────────────────────────────────────────
     case 'backtest': {
       const strategyPath = resolveStrategyPath(flagStr(flags, 'strategy'));
       if (!strategyPath) {
-        ui.error(`Usage: pn run backtest [--strategy <file>] --bars <file> | --ticker <symbol>`);
+        ui.error(`Usage: pn backtest [--strategy <file>] --bars <file> | --ticker <symbol>`);
         ui.plain(`  --strategy defaults to ./${DEFAULT_STRATEGY_PATH} when omitted; none found in the current directory.`);
         return 1;
       }
+      const marketRes = resolveMarket(flags);
+      if (marketRes.error) { ui.error(marketRes.error); return 1; }
       return runCommand({
         strategyPath,
         barsPath: flagStr(flags, 'bars'),
@@ -116,6 +138,7 @@ async function dispatchRun(
           table:   flagBool(flags, 'chart-table'),
         },
         withSentimentor: flagBool(flags, 'sentimentor'),
+        market: marketRes.market,
       }, VERSION);
     }
 
@@ -123,10 +146,13 @@ async function dispatchRun(
     case 'fetch': {
       const ticker = flagStr(flags, 'ticker');
       if (!ticker) {
-        ui.error('Usage: pn run fetch --ticker <symbol> [--out <file> | --chart-line | --chart-bar | --chart-scatter | --chart-table]');
+        ui.error('Usage: pn fetch --ticker <symbol> [--crypto | --forex | --indices] [--out <file> | --chart-line | --chart-bar | --chart-scatter | --chart-table]');
         ui.plain('  Without --out or any --chart-*, bars are dumped as JSON to stdout.');
+        ui.plain('  Default market is stocks (also handles ETFs). Pick a market with --crypto, --forex, or --indices.');
         return 1;
       }
+      const marketRes = resolveMarket(flags);
+      if (marketRes.error) { ui.error(marketRes.error); return 1; }
       return fetchCommand({
         ticker,
         out: flagStr(flags, 'out'),
@@ -141,6 +167,7 @@ async function dispatchRun(
           scatter: flagBool(flags, 'chart-scatter'),
           table:   flagBool(flags, 'chart-table'),
         },
+        market: marketRes.market,
       }, VERSION);
     }
 
@@ -149,10 +176,12 @@ async function dispatchRun(
       const strategyPath = resolveStrategyPath(flagStr(flags, 'strategy'));
       const ticker = flagStr(flags, 'ticker');
       if (!strategyPath || !ticker) {
-        ui.error('Usage: pn run optimize [--strategy <file>] --ticker <symbol> [--days N] [--timeframe TF] [--grid grid.json]');
+        ui.error('Usage: pn optimize [--strategy <file>] --ticker <symbol> [--crypto | --forex | --indices] [--days N] [--timeframe TF] [--grid grid.json]');
         if (!strategyPath) ui.plain(`  --strategy defaults to ./${DEFAULT_STRATEGY_PATH} when omitted; none found in the current directory.`);
         return 1;
       }
+      const marketRes = resolveMarket(flags);
+      if (marketRes.error) { ui.error(marketRes.error); return 1; }
       return optimizeCommand({
         strategyPath,
         ticker,
@@ -161,6 +190,7 @@ async function dispatchRun(
         capital: flagInt(flags, 'capital', 10_000),
         gridPath: flagStr(flags, 'grid'),
         jsonOutput: flagBool(flags, 'json'),
+        market: marketRes.market,
       }, VERSION);
     }
 
@@ -168,7 +198,7 @@ async function dispatchRun(
     case 'push': {
       const strategyPath = resolveStrategyPath(flagStr(flags, 'strategy'));
       if (!strategyPath) {
-        ui.error('Usage: pn run push [--strategy <file>] [--name "Display name"]');
+        ui.error('Usage: pn push [--strategy <file>] [--name "Display name"]');
         ui.plain(`  --strategy defaults to ./${DEFAULT_STRATEGY_PATH} when omitted; none found in the current directory.`);
         return 1;
       }
@@ -186,14 +216,14 @@ async function dispatchRun(
       // `pn run deploy stop <id>` — surface it before the strategy check.
       if (rest[0] === 'stop') {
         const id = rest[1];
-        if (!id) { ui.error('Usage: pn run deploy stop <deployment-id>'); return 1; }
+        if (!id) { ui.error('Usage: pn deploy stop <deployment-id>'); return 1; }
         return deployStopCommand(id, VERSION);
       }
       const strategyPath = resolveStrategyPath(flagStr(flags, 'strategy'));
       const ticker = flagStr(flags, 'ticker');
       const isLive = flagBool(flags, 'live');
       if (!strategyPath || !ticker) {
-        ui.error('Usage: pn run deploy [--strategy <file>] --ticker <symbol> --paper|--live');
+        ui.error('Usage: pn deploy [--strategy <file>] --ticker <symbol> --paper|--live');
         if (!strategyPath) ui.plain(`  --strategy defaults to ./${DEFAULT_STRATEGY_PATH} when omitted; none found in the current directory.`);
         return 1;
       }
@@ -211,8 +241,9 @@ async function dispatchRun(
     }
 
     default:
-      ui.error(`Unknown "pn run" verb: ${verb}`);
-      ui.plain('Try: pn run <backtest|fetch|optimize|push|pull|deploy>');
+      ui.error(`Unknown verb: ${verb}`);
+      ui.plain('Try: pn <backtest|fetch|optimize|push|pull|deploy> …');
+      ui.plain('Or:  pn run <backtest|fetch|optimize|push|pull|deploy> …');
       return 1;
   }
 }
