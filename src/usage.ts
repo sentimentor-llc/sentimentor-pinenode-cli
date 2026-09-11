@@ -2,7 +2,7 @@
 // entry point when the user runs `pn help`, `pn --help`, or any
 // unknown subcommand.
 //
-// Command surface (1.2.0):
+// Command surface (1.3.1):
 //   Auth (top-level):    pn login | logout | whoami
 //   Functional verbs:    pn <verb> [options]        ← primary form
 //                        pn run <verb> [options]    ← 1.0.x backcompat, still works
@@ -10,11 +10,11 @@
 // Strategy files always ride on `[--strategy <file>]` — no positional
 // paths on the verb slot.
 //
-// Market flags (new in 1.2.0): fetch / backtest / optimize accept
-// mutually-exclusive `--crypto` / `--forex` / `--indices` — absence
+// Market flags: fetch / backtest / optimize accept
+// mutually-exclusive `--crypto` / `--forex` / `--indices` / `--futures` — absence
 // defaults to stocks (which also covers ETFs).
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.1';
 
 export function printUsage(out: NodeJS.WriteStream = process.stdout): void {
   out.write(`pn ${VERSION} — Sentimentor PineNode CLI
@@ -22,8 +22,7 @@ export function printUsage(out: NodeJS.WriteStream = process.stdout): void {
 Usage:
   pn <command> [options]
 
-  Every functional verb (backtest / fetch / optimize / push / pull /
-  deploy) is invoked directly at the top level. The 1.0.x form
+  Every functional verb is invoked directly at the top level. The 1.0.x form
   \`pn run <verb>\` is still accepted for backwards compatibility.
 
 Auth (top-level)
@@ -35,16 +34,27 @@ Backtest
   backtest [--strategy <file>] --bars <file>              Local backtest against an OHLCV file (FREE)
                           [--capital 10000]
                           [--json | --rich | --chart-*]
-  backtest [--strategy <file>] --ticker NVDA              Fetched bars + optional Sentimentor inputs (Elite+)
+  backtest [--strategy <file>] --ticker NVDA              Fetched bars + optional Sentimentor inputs (Pro+)
                           [--days 365] [--timeframe 1d]
-                          [--crypto | --forex | --indices]
+                          [--crypto | --forex | --indices | --futures]
                           [--sentimentor]
                           [--capital 10000] [--json | --rich | --chart-*]
+                          [--params params.json]
+
+Validation and diagnostics
+  validate [--strategy <file|cloud>] --ticker SPY        Run discovery → rolling validation → final lockbox (Pro+)
+                          [--days 3650] [--timeframe 1d] [--embargo 5]
+                          [--params params.json] [--risk risk.json]
+                          [--project <uuid>] [--json]
+  analyze [--strategy <file|cloud>] [--json]              Static safety/repaint/lookahead analysis (FREE; cloud Elite+)
+  debug [--strategy <file|cloud>] (--bars <file>|--ticker SPY)
+                          [--break-bars 10,20] [--break-if "bar.close > 100"]
+                          [--watch "bar.close,barIndex"] [--params params.json] [--json]
 
     --strategy resolves in this order:
       1. If omitted           → ./strategy.pinenode in the cwd.
       2. If the value is a file that exists → read locally.
-      3. Otherwise            → treat as a cloud-library id or name
+      3. Otherwise            → treat as a cloud-library id or name (Elite+)
                                 (case-insensitive exact match) and
                                 pull the source before running.
     So --strategy "SMA Cross v3" backtests a strategy from your cloud
@@ -64,9 +74,9 @@ Backtest
     of them fall back cleanly on non-UTF-8 terminals.
 
 Data
-  fetch --ticker NVDA                                     Fetch historical bars (Elite+)
+  fetch --ticker NVDA                                     Fetch historical bars (Pro+)
         [--days 365] [--timeframe 1d]
-        [--crypto | --forex | --indices]
+        [--crypto | --forex | --indices | --futures]
         [--out bars.json | --chart-* ]
 
     --out is optional. Without it, bars go to stdout: JSON by default,
@@ -77,34 +87,60 @@ Data
       --chart-table    First/last/min/max/mean/stdev summary.
     Flags are additive — combine any set for a composed view.
 
-    Market selection (new in 1.2.0):
+    Market selection:
       (no flag)        Stocks & ETFs   e.g. --ticker AAPL, SPY, QQQ
       --crypto         Cryptocurrency  e.g. --ticker BTCUSD, ETHUSD, SOLUSD
       --forex          Forex pairs     e.g. --ticker EURUSD, USDJPY
       --indices        Market indices  e.g. --ticker SPX, NDX, DJI, VIX
+      --futures        Futures          e.g. --ticker ESZ6, NQZ6, CLX6
     Symbols are always in the bare form — the CLI adds Polygon's
     X: / C: / I: prefix behind the scenes based on the market flag.
     Only one market flag may be set at a time.
 
 Optimization
-  optimize [--strategy <file>] --ticker NVDA              Grid-search pn.param() declarations (Elite+)
+  optimize [--strategy <file>] (--ticker NVDA|--bars bars.json)
+                                                          Evaluate pn.param() grid locally (Elite+)
                             [--days 365] [--timeframe 1d]
-                            [--crypto | --forex | --indices]
+                            [--crypto | --forex | --indices | --futures]
                             [--capital 10000]
                             [--grid grid.json] [--json]
 
 Cloud library
   push [--strategy <file>] [--name "My Strat"]            Save strategy to your cloud library (Elite+)
   pull [<id>] [--out file.pinenode]                       Download a saved strategy, or list when no id (Elite+)
+  strategies list|get|rename|describe|archive|delete      Full cloud strategy management (Elite+)
 
-Deploy (ships in CLI 2.0, October)
-  deploy [--strategy <file>] --ticker NVDA --paper        Paper trade via Sentimentor's broker (Trader)
-  deploy [--strategy <file>] --ticker NVDA --live         Live trade (Trader) — confirms before
-                                                          shipping unless --yes is passed
-                          [--capital 10000]
+Indicators, conversion, and templates
+  convert <input.pine> [--out strategy.pinenode]          Deterministic Pine strategy conversion
+  convert <input.pine> --indicator [--out indicator.pinenode]
+  indicator init [--out indicator.pinenode]               Create an editable PineNode indicator
+  indicator run <file> (--bars <file>|--ticker SPY)       Execute a custom indicator and emit plot series
+  library list | library get <id> [--out file]            Browse/export built-in strategies
+
+Augur and proof
+  augur --prompt "…" [--strategy <file|cloud>] [--out file]  Research or refine with Augur (Pro+)
+  verify publish [--strategy <file|cloud>]                Create a public /verify link (Elite+)
+  ledger [--ticker SPY] [--passed-only] [--json]          Read Strategy Track Record
+
+Forward runners
+  forward --strategy <cloud-id> --ticker SPY              Activate a simulated forward runner (Elite+)
+  runners list|status|history                              Inspect runner state and immutable run history
+  runners create --strategy <id> --ticker SPY [--simulated|--paper]
+  runners pause|resume|remove <runner-id> --strategy <id>
+
+Alpaca Paper deployment
+  deploy --strategy <cloud-name-or-id> --ticker NVDA --paper
+                                                          Activate a validated paper runner (Elite+)
                           [--timeframe 1d]
-                          [--stop-loss-pct N] [--take-profit-pct N] [--position-size-pct N]
-  deploy stop <deployment-id>                             Stop a running deployment
+                          [--max-order-notional 1000]
+                          [--max-orders-per-day 10]
+                          [--daily-loss-limit 250]
+  deploy stop <runner-id>                                 Pause future runner scans
+
+    The strategy must be saved in Sentimentor and have a current final-
+    lockbox pass for the exact code, ticker, timeframe, parameters, and
+    execution settings. Live brokerage support is planned for December 2026;
+    --live currently exits without deploying.
 
 Other
   help                                 This message

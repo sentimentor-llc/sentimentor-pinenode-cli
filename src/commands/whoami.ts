@@ -22,7 +22,13 @@ export async function whoamiCommand(cliVersion: string, opts: { refresh?: boolea
 
   printBanner(cliVersion);
 
-  if (opts.refresh) {
+  // Capability policy added Alpaca Paper to Elite/Trader after older CLI
+  // credential snapshots had already been cached. Repair that legacy shape
+  // automatically instead of requiring users to discover --refresh.
+  const stalePaperEntitlement = ['elite', 'trader'].includes(creds.subscription.tier)
+    && creds.capabilities.paperDeploy !== true;
+
+  if (opts.refresh || stalePaperEntitlement) {
     try {
       const v = await verifySession(creds.token, fingerprint(cliVersion));
       creds = {
@@ -46,7 +52,8 @@ export async function whoamiCommand(cliVersion: string, opts: { refresh?: boolea
   ui.plain('');
   ui.plain(`  Capabilities`);
   for (const [k, v] of Object.entries(creds.capabilities)) {
-    ui.plain(`    ${v ? ui.c.green('✓') : ui.c.gray('·')} ${k}`);
+    const availability = k === 'liveDeploy' && !v ? '  (coming December 2026)' : '';
+    ui.plain(`    ${v ? ui.c.green('✓') : ui.c.gray('·')} ${k}${availability}`);
   }
   ui.plain('');
   return 0;

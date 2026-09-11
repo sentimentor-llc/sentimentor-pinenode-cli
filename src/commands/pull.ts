@@ -1,6 +1,5 @@
 // pn run pull — download a strategy from the user's cloud
-// library to a local file. Free (you only see your own strategies,
-// and reading them is the unblocking-low-friction default).
+// library to a local file. Elite+ feature, gated on `cloudSave`.
 //
 // With no id argument we list the available strategies. With an id
 // we write the strategy source to disk (default file path is the

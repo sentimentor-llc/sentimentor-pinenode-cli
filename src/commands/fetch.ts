@@ -11,7 +11,7 @@
 // the "what does this data look like" one-liner before writing a
 // strategy. The bare JSON dump makes `pn run fetch … | jq` work.
 //
-// Elite+ feature — gated on `fetchHistoricalData` capability.
+// Pro+ feature — gated on `fetchHistoricalData` capability.
 
 import { fetchHistoricalBars } from '../auth/apiClient.js';
 import { requireCapability } from '../auth/requireCapability.js';

@@ -89,7 +89,7 @@ const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 export async function resolveStrategySource(
   nameOrPath: string | undefined,
   cliVersion: string,
-): Promise<{ code: string; label: string }> {
+): Promise<{ code: string; label: string; cloudId?: string }> {
   const raw = nameOrPath ?? '';
 
   // ── Path 1: default file when the flag is empty ───────────────
@@ -115,7 +115,7 @@ export async function resolveStrategySource(
     const byId = strategies.find(s => s.id.toLowerCase() === raw.toLowerCase());
     if (byId) {
       const pulled = await pullStrategy(creds.token, byId.id);
-      return { code: pulled.code, label: `cloud:${pulled.name}` };
+      return { code: pulled.code, label: `cloud:${pulled.name}`, cloudId: pulled.id };
     }
   }
 
@@ -125,7 +125,7 @@ export async function resolveStrategySource(
   const byName = strategies.filter(s => s.name.toLowerCase() === raw.toLowerCase());
   if (byName.length === 1) {
     const pulled = await pullStrategy(creds.token, byName[0].id);
-    return { code: pulled.code, label: `cloud:${pulled.name}` };
+    return { code: pulled.code, label: `cloud:${pulled.name}`, cloudId: pulled.id };
   }
   if (byName.length > 1) {
     const ids = byName.map(s => s.id).join(', ');

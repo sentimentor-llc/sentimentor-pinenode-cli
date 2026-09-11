@@ -1,20 +1,17 @@
-// pn run deploy — ship a strategy to paper / live trading.
+// pn deploy — activate a validated cloud strategy on Alpaca Paper.
 //
-//   • --paper → Elite+. Strategy is started by the Sentimentor
-//     deploy service against a paper-trading broker account
-//     (Alpaca paper by default).
-//   • --live  → Trader only. Same flow but against real-money
-//     execution. The CLI prompts for an explicit confirmation
-//     before sending the request — `--yes` skips the prompt for
-//     CI / automation.
+//   • --paper → Elite / Trader. The strategy must already be saved in
+//     Sentimentor and have a current server-owned final-lockbox pass.
+//   • --live  → intentionally unavailable until December 2026.
 //
 // The server is the source of truth for the deployment lifecycle:
 // the CLI just submits + prints the deployment id, then exits.
-// `pn run deploy stop <id>` tears it down later.
+// `pn deploy stop <id>` pauses future scans later.
 
 import { deployStrategy, stopDeployment } from '../auth/apiClient.js';
 import { requireCapability } from '../auth/requireCapability.js';
 import { resolveStrategySource } from '../util/strategyIo.js';
+import { validatePaperRiskOptions } from '../util/paperRisk.js';
 import { ui } from '../util/ui.js';
 
 export interface DeployOptions {
@@ -22,78 +19,93 @@ export interface DeployOptions {
   ticker: string;
   timeframe: string;
   mode: 'paper' | 'live';
-  capital: number;
+  capital?: number;
   stopLossPercent?: number;
   takeProfitPercent?: number;
   positionSizePercent?: number;
-  yes: boolean;
+  maxOrderNotional?: number;
+  maxOrdersPerDay?: number;
+  dailyLossLimit?: number;
 }
 
 export async function deployCommand(opts: DeployOptions, cliVersion: string): Promise<number> {
-  const capability = opts.mode === 'live' ? 'liveDeploy' : 'paperDeploy';
-  const creds = await requireCapability(capability, cliVersion);
+  if (opts.mode === 'live') {
+    ui.error('Live broker trading is not available yet. It is planned for December 2026.');
+    ui.plain('  Use --paper to activate an eligible Alpaca Paper runner.');
+    return 1;
+  }
 
-  let code: string;
+  const frozenOverrides = [
+    ['--capital', opts.capital],
+    ['--stop-loss-pct', opts.stopLossPercent],
+    ['--take-profit-pct', opts.takeProfitPercent],
+    ['--position-size-pct', opts.positionSizePercent],
+  ].filter(([, value]) => value !== undefined);
+  if (frozenOverrides.length) {
+    ui.error(`${frozenOverrides.map(([flag]) => flag).join(', ')} cannot be changed during paper activation.`);
+    ui.plain('  Capital, stops, position sizing, code, parameters, ticker, and timeframe are frozen by the final-lockbox pass.');
+    ui.plain('  Change them in PineNode, revalidate, save the strategy, then deploy the new validated version.');
+    return 1;
+  }
+
+  const riskError = validatePaperRiskOptions(opts);
+  if (riskError) {
+    ui.error(riskError);
+    return 1;
+  }
+
+  const creds = await requireCapability('paperDeploy', cliVersion);
+
+  let strategyId: string;
   try {
     const resolved = await resolveStrategySource(opts.strategyPath, cliVersion);
-    code = resolved.code;
-    if (resolved.label.startsWith('cloud:')) {
-      ui.info(`Loaded ${resolved.label} from your cloud library.`);
+    if (!resolved.cloudId) {
+      ui.error('Alpaca Paper can only activate a saved, server-validated cloud strategy.');
+      ui.plain('  Save and validate this strategy in PineNode, then retry with:');
+      ui.plain('  pn deploy --strategy "<cloud strategy name or id>" --ticker <TICKER> --paper');
+      return 1;
     }
+    strategyId = resolved.cloudId;
+    ui.info(`Loaded ${resolved.label} from your cloud library.`);
   } catch (e: any) {
     ui.error(`Could not read strategy: ${e?.message ?? e}`);
     return 1;
   }
 
-  if (opts.mode === 'live' && !opts.yes) {
-    ui.warn(`You are about to deploy "${opts.strategyPath}" to LIVE TRADING on ${opts.ticker}.`);
-    ui.warn(`Capital: $${opts.capital.toFixed(2)}. Stops will be enforced server-side.`);
-    const ok = await ui.confirm('Continue?', { initial: false });
-    if (!ok) {
-      ui.error('Aborted.');
-      return 1;
-    }
-  }
-
-  ui.info(`Submitting ${opts.mode} deployment for ${opts.ticker}…`);
+  ui.info(`Activating Alpaca Paper runner for ${opts.ticker}…`);
   let res: Awaited<ReturnType<typeof deployStrategy>>;
   try {
     res = await deployStrategy(creds.token, {
-      code,
+      strategyId,
       ticker: opts.ticker,
       timeframe: opts.timeframe,
-      mode: opts.mode,
-      capital: opts.capital,
-      riskParams: {
-        stopLossPercent:    opts.stopLossPercent,
-        takeProfitPercent:  opts.takeProfitPercent,
-        positionSizePercent: opts.positionSizePercent,
-      },
+      mode: 'paper',
+      maxOrderNotional: opts.maxOrderNotional,
+      maxOrdersPerDay: opts.maxOrdersPerDay,
+      dailyLossLimit: opts.dailyLossLimit,
     });
   } catch (e: any) {
     ui.error(`Deploy failed: ${e?.message ?? e}`);
     return 1;
   }
 
-  ui.success(`Deployment ${res.deploymentId} ${res.status}`);
-  ui.dim(`Broker account: ${res.brokerAccountId}`);
-  ui.dim(`Stop with: pn run deploy stop ${res.deploymentId}`);
+  ui.success(`Alpaca Paper runner ${res.runnerId} ${res.status}`);
+  if (res.brokerAccountLabel) ui.dim(`Broker account: ${res.brokerAccountLabel}`);
+  ui.dim(`Pause future scans with: pn deploy stop ${res.deploymentId}`);
   return 0;
 }
 
 /** Tear down a running deployment. Invoked as
- *  `pn run deploy stop <id>`. Gated under the same
- *  capability the deployment was started with (paper or live),
- *  fetched fresh from the server so the user's plan changes since
- *  the deploy don't strand them with no way to stop. */
+ *  `pn run deploy stop <id>`. Authentication is refreshed, but the
+ *  paper-deploy entitlement is not required so a later plan change
+ *  cannot strand the user with no way to pause future scans. */
 export async function deployStopCommand(deploymentId: string, cliVersion: string): Promise<number> {
-  // We don't know whether the deployment is paper or live without
-  // asking the server; gate on paperDeploy as the more permissive
-  // option and let the server enforce the right capability.
-  const creds = await requireCapability('paperDeploy', cliVersion);
+  // Stopping remains available after a downgrade so a plan change
+  // cannot strand an active paper runner.
+  const creds = await requireCapability('runLocalBacktest', cliVersion);
   try {
     await stopDeployment(creds.token, deploymentId);
-    ui.success(`Stopped deployment ${deploymentId}`);
+    ui.success(`Paused Alpaca Paper runner ${deploymentId}`);
     return 0;
   } catch (e: any) {
     ui.error(`Stop failed: ${e?.message ?? e}`);

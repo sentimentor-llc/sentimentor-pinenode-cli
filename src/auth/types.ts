@@ -4,7 +4,7 @@
 // receives. The Sentimentor auth service implements the inverse —
 // keep both sides in sync.
 
-export type SubscriptionTier = 'free' | 'pro' | 'enterprise';
+export type SubscriptionTier = 'free' | 'pro' | 'elite' | 'trader';
 
 /** All capabilities the CLI knows how to gate on. The server returns
  *  the boolean map for the user's current plan; the CLI uses
@@ -14,10 +14,10 @@ export interface Capabilities {
   runLocalBacktest:     boolean;  // Always true today — no API for local-only runs
   fetchHistoricalData:  boolean;  // Pro+: hits Sentimentor's market-data feed
   sentimentorData:      boolean;  // Pro+: dark-pool / options-flow / sentiment
-  optimizer:            boolean;  // Pro+: server-assisted grid search
-  cloudSave:            boolean;  // Pro+: push/pull strategies to/from the cloud library
-  paperDeploy:          boolean;  // Pro+: paper-trade via the broker bridge
-  liveDeploy:           boolean;  // Enterprise: real-money execution
+  optimizer:            boolean;  // Elite/Trader: local parameter-grid optimization
+  cloudSave:            boolean;  // Elite+: push/pull strategies to/from the cloud library
+  paperDeploy:          boolean;  // Elite+: Alpaca Paper runner activation
+  liveDeploy:           boolean;  // Reserved for Trader; planned December 2026
 }
 
 export interface UserContext {

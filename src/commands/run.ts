@@ -1,21 +1,21 @@
 // pn run backtest — local-or-remote backtest. Free-tier for the
-// bars-file form; --ticker / --sentimentor need Elite+.
+// bars-file form; --ticker / --sentimentor need Pro+.
 //
 // Variants:
 //   • `pn run backtest --strategy s.pinenode --bars file.json`
 //         — fully local, no API calls, works on every plan.
 //   • `pn run backtest --strategy s.pinenode --bars file.json --sentimentor`
-//         — Elite+: injects fetched Sentimentor inputs (dark pool /
+//         — Pro+: injects fetched Sentimentor inputs (dark pool /
 //           options flow / sentiment) into the strategy before running.
 //   • `pn run backtest --strategy s.pinenode --ticker NVDA --days 365`
-//         — Elite+: fetches bars from Sentimentor's data feed
+//         — Pro+: fetches bars from Sentimentor's data feed
 //           instead of reading from disk.
 //
 // The bare form (file-on-disk, no --sentimentor) runs entirely
 // offline so users can iterate against their own data without
 // hitting an API.
 
-import { executeCode } from '@engine/sandbox';
+import { executeCodeWithParams } from '@engine/sandbox';
 import { BacktestEngine } from '@engine/backtest/BacktestEngine';
 import { rewriteError, formatErrorForCli } from '@engine/errorRewriter';
 import type { Bar } from '@engine/core/BarSeries';
@@ -52,6 +52,17 @@ export interface RunOptions {
   /** Asset class for --ticker fetch. Ignored when --bars is set (a
    *  file on disk is asset-class-agnostic). */
   market?: Market;
+  /** Risk guardrails (0 / omitted = disabled). Let you A/B a strategy with
+   *  the engine's rule-based risk management on vs. off. */
+  trendFilter?: number;      // SMA period for the trend-regime entry filter
+  trailingStop?: number;     // % retrace from peak to exit
+  stopLoss?: number;         // % hard stop
+  positionSize?: number;     // % of capital per trade
+  /** Write the bar-aligned equity curve + times to this file (for portfolio
+   *  blending). Avoids the stdout-truncation of full --json on long runs. */
+  equityOut?: string;
+  /** JSON object or path loaded by the dispatcher; keys match pn.param/pn.boolParam names. */
+  parameters?: Record<string, number | boolean>;
 }
 
 export async function runCommand(opts: RunOptions, cliVersion: string): Promise<number> {
@@ -74,7 +85,7 @@ export async function runCommand(opts: RunOptions, cliVersion: string): Promise<
   }
 
   // ── 2) Build the strategy instance ──────────────────────────────
-  const { strategy, error } = executeCode(code);
+  const { strategy, error } = executeCodeWithParams(code, opts.parameters ?? {});
   if (!strategy || error) {
     const r = rewriteError(error);
     process.stderr.write(`${formatErrorForCli(r)}\n`);
@@ -140,13 +151,35 @@ export async function runCommand(opts: RunOptions, cliVersion: string): Promise<
   // ── 5) Run backtest ─────────────────────────────────────────────
   let report: any;
   try {
-    const engine = new BacktestEngine(strategy, opts.capital);
+    const risk = (opts.trendFilter || opts.trailingStop || opts.stopLoss || opts.positionSize)
+      ? {
+          trendFilterPeriod: opts.trendFilter ?? 0,
+          trailingStopPercent: opts.trailingStop ?? 0,
+          stopLossPercent: opts.stopLoss ?? 0,
+          positionSizePercent: opts.positionSize ?? 100,
+        }
+      : undefined;
+    const engine = new BacktestEngine(strategy, opts.capital, risk as any);
     const result = engine.runOnBars(bars);
     report = result.report;
   } catch (e: any) {
     const r = rewriteError(e?.message ?? String(e));
     ui.error(`Backtest failed:\n${formatErrorForCli(r)}`);
     return 3;
+  }
+
+  // Lean equity-curve export (for portfolio blending). Writes ONLY the
+  // bar-aligned equity series + times to a file — avoids the huge trades[]
+  // array that overflows stdout on multi-year runs.
+  if (opts.equityOut) {
+    const fs = await import('node:fs');
+    const equity = report.equityByBar?.length ? report.equityByBar : report.equityCurve || [];
+    fs.writeFileSync(opts.equityOut, JSON.stringify({
+      times: bars.map((b: any) => b.time),
+      equity,
+      initialCapital: report.initialCapital,
+      buyHoldReturnPercent: report.buyHoldReturnPercent,
+    }));
   }
 
   if (opts.jsonOutput) {

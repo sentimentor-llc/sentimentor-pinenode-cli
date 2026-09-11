@@ -1,4 +1,4 @@
-// requireCapability — the single gate that every Pro/Enterprise
+// requireCapability — the single gate that every paid-plan
 // command file calls at the start of `execute()`.
 //
 // Flow:
@@ -74,9 +74,20 @@ export async function requireCapability(
 }
 
 /** Map a capability back to the lowest tier that grants it. Used to
- *  format the "Required tier: pro" line on UpgradeRequiredError. */
+ *  format the "Required tier: <tier>" line on UpgradeRequiredError. */
 function tierForCapability(c: keyof Capabilities): string {
-  if (c === 'liveDeploy') return 'enterprise';
-  if (c === 'runLocalBacktest') return 'free';
-  return 'pro';
+  switch (c) {
+    case 'runLocalBacktest':
+      return 'free';
+    case 'fetchHistoricalData':
+    case 'sentimentorData':
+      return 'pro';
+    case 'optimizer':
+    case 'cloudSave':
+      return 'elite';
+    case 'paperDeploy':
+      return 'elite';
+    case 'liveDeploy':
+      return 'trader';
+  }
 }

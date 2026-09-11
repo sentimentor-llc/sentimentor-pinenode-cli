@@ -69,7 +69,7 @@ export function fingerprint(cliVersion: string): CliFingerprint {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   /** When supplied, sent as `Authorization: Bearer <token>`. */
   token?: string;
@@ -159,7 +159,7 @@ export interface FetchBarsParams {
   /** Asset class — defaults to 'stocks' server-side when omitted.
    *  Older CLI clients (1.1.x and earlier) don't send this field.
    *  See src/util/market.ts for the resolver + docs. */
-  market?: 'stocks' | 'crypto' | 'forex' | 'indices';
+  market?: 'stocks' | 'crypto' | 'forex' | 'indices' | 'futures';
 }
 export interface FetchBarsResponse {
   bars: Array<{ time: number; open: number; high: number; low: number; close: number; volume: number }>;
@@ -199,7 +199,7 @@ export interface OptimizeJobParams {
   /** Same semantics as FetchBarsParams.market — the optimizer service
    *  fetches bars server-side, so it needs to know which asset class to
    *  hit. Older CLI clients omit this and default to 'stocks'. */
-  market?: 'stocks' | 'crypto' | 'forex' | 'indices';
+  market?: 'stocks' | 'crypto' | 'forex' | 'indices' | 'futures';
 }
 export interface OptimizeJobResponse {
   jobId: string;
@@ -213,7 +213,7 @@ export async function runOptimizer(token: string, params: OptimizeJobParams): Pr
   });
 }
 
-export interface CloudStrategy { id: string; name: string; code: string; updatedAt: number; }
+export interface CloudStrategy { id: string; name: string; code: string; updatedAt: number; description?: string | null; status?: string; timeframe?: string | null; lookbackDays?: number | null; researchProtocol?: any; runners?: any[]; }
 export async function pushStrategy(token: string, name: string, code: string): Promise<{ id: string }> {
   return request<{ id: string }>('/api/cli/strategies', {
     method: 'POST',
@@ -227,19 +227,57 @@ export async function pullStrategy(token: string, id: string): Promise<CloudStra
 export async function listStrategies(token: string): Promise<{ strategies: CloudStrategy[] }> {
   return request<{ strategies: CloudStrategy[] }>('/api/cli/strategies', { token });
 }
+export async function updateStrategy(token: string, id: string, fields: { name?: string; description?: string; code?: string; status?: 'draft' | 'archived'; researchProtocol?: any }): Promise<any> {
+  return request(`/api/cli/strategies/${encodeURIComponent(id)}`, { method: 'PATCH', token, body: fields });
+}
+export async function deleteStrategy(token: string, id: string): Promise<void> {
+  await request(`/api/cli/strategies/${encodeURIComponent(id)}`, { method: 'DELETE', token });
+}
+
+export async function validateStrategy(token: string, body: any): Promise<any> {
+  return request('/api/cli/validate', { method: 'POST', token, body });
+}
+export async function fetchLedger(token: string, query = ''): Promise<any> {
+  return request(`/api/cli/ledger${query ? `?${query}` : ''}`, { token });
+}
+export async function publishVerify(token: string, body: any): Promise<{ id: string; url: string }> {
+  return request('/api/cli/verify/publish', { method: 'POST', token, body });
+}
+export async function startAugur(token: string, body: any): Promise<{ runId: string; status: string }> {
+  return request('/api/cli/augur', { method: 'POST', token, body });
+}
+export async function getAugurRun(token: string, id: string): Promise<any> {
+  return request(`/api/cli/augur/runs/${encodeURIComponent(id)}`, { token });
+}
+
+export async function listRunners(token: string): Promise<{ runners: any[]; quota: any }> {
+  return request('/api/cli/runners', { token });
+}
+export async function createRunner(token: string, body: any): Promise<{ runners: any[] }> {
+  return request('/api/cli/runners', { method: 'POST', token, body });
+}
+export async function updateRunner(token: string, strategyId: string, runnerId: string, status: 'active' | 'paused'): Promise<any> {
+  return request(`/api/cli/runners/${encodeURIComponent(strategyId)}/${encodeURIComponent(runnerId)}`, { method: 'PATCH', token, body: { status } });
+}
+export async function deleteRunner(token: string, strategyId: string, runnerId: string): Promise<void> {
+  await request(`/api/cli/runners/${encodeURIComponent(strategyId)}/${encodeURIComponent(runnerId)}`, { method: 'DELETE', token });
+}
 
 export interface DeployRequest {
-  code: string;
+  strategyId: string;
   ticker: string;
   timeframe: string;
-  mode: 'paper' | 'live';
-  capital: number;
-  riskParams?: { stopLossPercent?: number; takeProfitPercent?: number; positionSizePercent?: number };
+  mode: 'paper';
+  maxOrderNotional?: number;
+  maxOrdersPerDay?: number;
+  dailyLossLimit?: number;
 }
 export interface DeployResponse {
   deploymentId: string;
-  brokerAccountId: string;
-  status: 'started' | 'pending';
+  runnerId: string;
+  strategyId: string;
+  brokerAccountLabel?: string;
+  status: 'active';
 }
 export async function deployStrategy(token: string, params: DeployRequest): Promise<DeployResponse> {
   return request<DeployResponse>('/api/cli/deploy', {

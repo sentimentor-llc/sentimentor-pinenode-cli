@@ -1,20 +1,16 @@
-// pn run optimize — grid-search the strategy's `pn.param(...)`
-// declarations on Sentimentor's optimizer service. Elite+ feature.
-//
-// The CLI ships the source + grid spec to the server; results come
-// back ranked by Sharpe ratio (default — overridable later). The
-// server runs the grid because (a) it can parallelize across
-// machines, (b) it can use Sentimentor's curated bars without
-// shipping them through the user's connection, and (c) optimizer
-// runs are the costliest CLI operation — we want them charged.
-
-import { runOptimizer } from '../auth/apiClient.js';
+// Deterministic local grid search using the same bundled engine as backtest.
+import { executeCode, executeCodeWithParams } from '@engine/sandbox';
+import { BacktestEngine } from '@engine/backtest/BacktestEngine';
+import type { Bar } from '@engine/core/BarSeries';
+import { fetchHistoricalBars } from '../auth/apiClient.js';
 import { requireCapability } from '../auth/requireCapability.js';
 import { resolveStrategySource } from '../util/strategyIo.js';
 import { formatPercent } from '../util/reportFormat.js';
 import { ui } from '../util/ui.js';
 import type { Market } from '../util/market.js';
 import * as fs from 'node:fs';
+import { loadBars, normalizeBar } from '../util/barsIo.js';
+import { expandGrid } from '../util/optimizerGrid.js';
 
 export interface OptimizeOptions {
   strategyPath: string;
@@ -29,6 +25,7 @@ export interface OptimizeOptions {
    *  omitted, the server falls back to the bounds declared in the
    *  param() calls themselves. */
   gridPath?: string;
+  barsPath?: string;
   /** Asset class — the optimizer service fetches bars server-side
    *  from the same market-routed endpoints the CLI does. */
   market?: Market;
@@ -59,22 +56,62 @@ export async function optimizeCommand(opts: OptimizeOptions, cliVersion: string)
     }
   }
 
-  ui.info(`Submitting optimizer job for ${opts.ticker} (${opts.days}d / ${opts.timeframe}) …`);
-  let res: Awaited<ReturnType<typeof runOptimizer>>;
+  const discovered = executeCode(code);
+  if (discovered.error) { ui.error(discovered.error); return 2; }
+  const declared = discovered.declaredParams ?? [];
+  const parameterKeys = new Map<string, string>();
+  for (const param of declared as any[]) {
+    parameterKeys.set(String(param.key).toLowerCase(), String(param.key));
+    parameterKeys.set(String(param.name).toLowerCase(), String(param.key));
+  }
+  if (paramGrid) {
+    paramGrid = Object.fromEntries(Object.entries(paramGrid).map(([name, spec]) => [parameterKeys.get(name.toLowerCase()) || name, spec]));
+  }
+  if (!paramGrid) {
+    paramGrid = Object.fromEntries(declared.map((p: any) => [p.key || p.name, { min: p.min, max: p.max, step: p.step || 1 }]));
+  }
+  const effectiveGrid = paramGrid ?? {};
+  if (!Object.keys(effectiveGrid).length) {
+    ui.error('No numeric pn.param() declarations or --grid entries were found.');
+    return 1;
+  }
+
+  let bars: Bar[];
   try {
-    res = await runOptimizer(creds.token, {
-      code,
+    if (opts.barsPath) bars = loadBars(opts.barsPath);
+    else {
+      const data = await fetchHistoricalBars(creds.token, {
       ticker: opts.ticker,
       timeframe: opts.timeframe,
       days: opts.days,
-      capital: opts.capital,
-      paramGrid,
       market: opts.market,
-    });
+      });
+      bars = data.bars.map(b => normalizeBar({ ...b, symbol: data.symbol, timeframe: data.timeframe }));
+    }
   } catch (e: any) {
-    ui.error(`Optimizer failed: ${e?.message ?? e}`);
+    ui.error(`Could not load optimizer bars: ${e?.message ?? e}`);
     return 1;
   }
+
+  const combinations = expandGrid(effectiveGrid, 2_000);
+  ui.info(`Evaluating ${combinations.length} combinations for ${opts.ticker} (${bars.length} bars) …`);
+  const results: any[] = [];
+  for (const params of combinations) {
+    const built = executeCodeWithParams(code, params);
+    if (!built.strategy || built.error) continue;
+    try {
+      const report: any = new BacktestEngine(built.strategy, opts.capital).runOnBars(bars).report;
+      results.push({ params, metrics: {
+        totalReturnPercent: Number(report.totalReturnPercent || 0),
+        sharpe: Number(report.sharpeRatio || 0),
+        maxDrawdownPercent: Number(report.maxDrawdownPercent || 0),
+        totalTrades: Number(report.totalTrades || 0),
+        winRate: Number(report.winRate || 0),
+      }});
+    } catch { /* invalid parameter combination */ }
+  }
+  results.sort((a, b) => b.metrics.sharpe - a.metrics.sharpe || b.metrics.totalReturnPercent - a.metrics.totalReturnPercent);
+  const res = { jobId: `local-${Date.now()}`, results };
 
   if (opts.jsonOutput) {
     process.stdout.write(JSON.stringify(res, null, 2) + '\n');

@@ -5,7 +5,7 @@
 // clean termination. Every command module owns its own user-facing
 // output via `util/ui.ts`.
 //
-// Command surface (1.0):
+// Command surface (1.3.1):
 //   • Auth is top-level:      pn login | logout | whoami
 //   • Functional verbs accept BOTH `pn <verb>` and `pn run <verb>`:
 //       pn fetch    --ticker <symbol> --out <file>      (or `pn run fetch …`)
@@ -13,7 +13,7 @@
 //       pn optimize [--strategy <file>] --ticker <symbol>
 //       pn push     [--strategy <file>] [--name "…"]
 //       pn pull     [<id>] [--out <file>]
-//       pn deploy   [--strategy <file>] --ticker <symbol> --paper|--live
+//       pn deploy   --strategy <cloud-name-or-id> --ticker <symbol> --paper
 //       pn deploy stop <deployment-id>
 //   • The top-level shorthand was added 2026-07-29 to match how the
 //     landing page markets the CLI (`pn fetch --ticker AAPL --days 30`
@@ -39,6 +39,26 @@ import { optimizeCommand } from './commands/optimize.js';
 import { pushCommand } from './commands/push.js';
 import { pullCommand } from './commands/pull.js';
 import { deployCommand, deployStopCommand } from './commands/deploy.js';
+import { analyzeCommand } from './commands/analyze.js';
+import { debugCommand } from './commands/debug.js';
+import { convertIndicatorCommand, initIndicatorCommand, runIndicatorCommand } from './commands/indicator.js';
+import { convertStrategyCommand } from './commands/convert.js';
+import { libraryCommand } from './commands/library.js';
+import { strategiesCommand } from './commands/strategies.js';
+import { runnersCommand } from './commands/runners.js';
+import { validateCommand } from './commands/validate.js';
+import { ledgerCommand, verifyPublishCommand } from './commands/proof.js';
+import { augurCommand } from './commands/augur.js';
+import * as fs from 'node:fs';
+
+function jsonObjectFlag(flags: Record<string, string>, name: string): Record<string, any> | undefined {
+  const raw = flagStr(flags, name);
+  if (!raw) return undefined;
+  const source = fs.existsSync(raw) ? fs.readFileSync(raw, 'utf8') : raw;
+  const value = JSON.parse(source);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`--${name} must be a JSON object or a path to one.`);
+  return value;
+}
 
 async function main(): Promise<number> {
   const args = parseArgs(process.argv);
@@ -59,7 +79,7 @@ async function main(): Promise<number> {
   // Functional verbs that are accepted BOTH at the top level
   // (`pn fetch`, `pn optimize`, …) and after `pn run` (`pn run fetch`,
   // …). Everything past the verb is that verb's own positional list.
-  const FUNCTIONAL_VERBS = new Set(['backtest', 'fetch', 'optimize', 'push', 'pull', 'deploy']);
+  const FUNCTIONAL_VERBS = new Set(['backtest', 'fetch', 'validate', 'optimize', 'push', 'pull', 'strategies', 'runners', 'forward', 'deploy', 'analyze', 'debug', 'convert', 'indicator', 'library', 'verify', 'ledger', 'augur']);
 
   switch (args.subcommand) {
     // ── Auth (top-level) ────────────────────────────────────────────
@@ -78,7 +98,7 @@ async function main(): Promise<number> {
       const verb = positionals[0];
       const rest = positionals.slice(1);
       if (!verb) {
-        ui.error('Usage: pn run <backtest|fetch|optimize|push|pull|deploy> [options]');
+        ui.error('Usage: pn run <backtest|fetch|validate|optimize|push|pull|strategies|runners|forward|deploy|analyze|debug|convert|indicator|library|verify|ledger|augur> [options]');
         return 1;
       }
       return dispatchVerb(verb, rest, flags);
@@ -126,6 +146,13 @@ async function dispatchVerb(
         days: flagInt(flags, 'days', 365),
         timeframe: flagStr(flags, 'timeframe', '1d')!,
         capital: flagInt(flags, 'capital', 10_000),
+        // Risk guardrails (opt-in; 0 = off). Enables A/B of the engine's
+        // rule-based risk management.
+        trendFilter: flagInt(flags, 'trend-filter', 0),
+        trailingStop: flagInt(flags, 'trailing-stop', 0),
+        stopLoss: flagInt(flags, 'stop-loss', 0),
+        positionSize: flagInt(flags, 'position-size', 100),
+        equityOut: flagStr(flags, 'equity-out'),
         jsonOutput: flagBool(flags, 'json'),
         richOutput: flagBool(flags, 'rich'),
         // Individual chart-type toggles. Combining them is additive:
@@ -139,6 +166,7 @@ async function dispatchVerb(
         },
         withSentimentor: flagBool(flags, 'sentimentor'),
         market: marketRes.market,
+        parameters: jsonObjectFlag(flags, 'params'),
       }, VERSION);
     }
 
@@ -146,9 +174,9 @@ async function dispatchVerb(
     case 'fetch': {
       const ticker = flagStr(flags, 'ticker');
       if (!ticker) {
-        ui.error('Usage: pn fetch --ticker <symbol> [--crypto | --forex | --indices] [--out <file> | --chart-line | --chart-bar | --chart-scatter | --chart-table]');
+        ui.error('Usage: pn fetch --ticker <symbol> [--crypto | --forex | --indices | --futures] [--out <file> | --chart-*]');
         ui.plain('  Without --out or any --chart-*, bars are dumped as JSON to stdout.');
-        ui.plain('  Default market is stocks (also handles ETFs). Pick a market with --crypto, --forex, or --indices.');
+        ui.plain('  Default market is stocks (also handles ETFs). Pick a market with --crypto, --forex, --indices, or --futures.');
         return 1;
       }
       const marketRes = resolveMarket(flags);
@@ -175,8 +203,9 @@ async function dispatchVerb(
     case 'optimize': {
       const strategyPath = resolveStrategyPath(flagStr(flags, 'strategy'));
       const ticker = flagStr(flags, 'ticker');
-      if (!strategyPath || !ticker) {
-        ui.error('Usage: pn optimize [--strategy <file>] --ticker <symbol> [--crypto | --forex | --indices] [--days N] [--timeframe TF] [--grid grid.json]');
+      const barsPath = flagStr(flags, 'bars');
+      if (!strategyPath || (!ticker && !barsPath)) {
+        ui.error('Usage: pn optimize [--strategy <file>] (--ticker <symbol> | --bars <file>) [--grid grid.json]');
         if (!strategyPath) ui.plain(`  --strategy defaults to ./${DEFAULT_STRATEGY_PATH} when omitted; none found in the current directory.`);
         return 1;
       }
@@ -184,15 +213,85 @@ async function dispatchVerb(
       if (marketRes.error) { ui.error(marketRes.error); return 1; }
       return optimizeCommand({
         strategyPath,
-        ticker,
+        ticker: ticker || 'LOCAL',
         timeframe: flagStr(flags, 'timeframe', '1d')!,
         days: flagInt(flags, 'days', 365),
         capital: flagInt(flags, 'capital', 10_000),
         gridPath: flagStr(flags, 'grid'),
         jsonOutput: flagBool(flags, 'json'),
         market: marketRes.market,
+        barsPath,
       }, VERSION);
     }
+
+    case 'validate': {
+      const strategyPath = resolveStrategyPath(flagStr(flags, 'strategy'));
+      const ticker = flagStr(flags, 'ticker');
+      if (!strategyPath || !ticker) { ui.error('Usage: pn validate [--strategy <file-or-cloud>] --ticker <symbol> [--days 3650] [--timeframe 1d]'); return 1; }
+      return validateCommand({ strategyPath, ticker, timeframe: flagStr(flags, 'timeframe', '1d')!, days: flagInt(flags, 'days', 3650), capital: flagInt(flags, 'capital', 10_000), embargo: flagInt(flags, 'embargo', 5), project: flagStr(flags, 'project'), parameters: jsonObjectFlag(flags, 'params'), risk: jsonObjectFlag(flags, 'risk'), jsonOutput: flagBool(flags, 'json') }, VERSION);
+    }
+
+    case 'analyze': {
+      const strategyPath = resolveStrategyPath(flagStr(flags, 'strategy'));
+      if (!strategyPath) { ui.error('Usage: pn analyze [--strategy <file-or-cloud>] [--json]'); return 1; }
+      return analyzeCommand(strategyPath, flagBool(flags, 'json'), VERSION);
+    }
+
+    case 'debug': {
+      const strategyPath = resolveStrategyPath(flagStr(flags, 'strategy'));
+      if (!strategyPath) { ui.error('Usage: pn debug [--strategy <file>] (--bars <file> | --ticker <symbol>)'); return 1; }
+      const marketRes = resolveMarket(flags); if (marketRes.error) { ui.error(marketRes.error); return 1; }
+      const list = (name: string) => (flagStr(flags, name) || '').split(',').map(v => v.trim()).filter(Boolean);
+      return debugCommand({ strategyPath, barsPath: flagStr(flags, 'bars'), ticker: flagStr(flags, 'ticker'), days: flagInt(flags, 'days', 365), timeframe: flagStr(flags, 'timeframe', '1d')!, market: marketRes.market, capital: flagInt(flags, 'capital', 10_000), barBreakpoints: list('break-bars').map(Number).filter(Number.isInteger), conditionBreakpoints: list('break-if'), watches: list('watch'), parameters: jsonObjectFlag(flags, 'params'), jsonOutput: flagBool(flags, 'json') }, VERSION);
+    }
+
+    case 'convert': {
+      const input = rest[0] || flagStr(flags, 'input');
+      if (!input) { ui.error('Usage: pn convert <strategy.pine> [--out strategy.pinenode] [--indicator]'); return 1; }
+      return flagBool(flags, 'indicator')
+        ? convertIndicatorCommand(input, flagStr(flags, 'out'), flagBool(flags, 'json'))
+        : convertStrategyCommand(input, flagStr(flags, 'out'), flagBool(flags, 'json'));
+    }
+
+    case 'indicator': {
+      const action = rest[0];
+      if (action === 'init') return initIndicatorCommand(flagStr(flags, 'out'));
+      if (action === 'convert') {
+        const input = rest[1] || flagStr(flags, 'input');
+        if (!input) { ui.error('Usage: pn indicator convert <input.pine> [--out output.pinenode]'); return 1; }
+        return convertIndicatorCommand(input, flagStr(flags, 'out'), flagBool(flags, 'json'));
+      }
+      if (action !== 'run') { ui.error('Usage: pn indicator <init|run|convert> …'); return 1; }
+      const input = rest[1] || flagStr(flags, 'strategy');
+      if (!input) { ui.error('Usage: pn indicator run <indicator.pinenode> (--bars <file> | --ticker <symbol>)'); return 1; }
+      const marketRes = resolveMarket(flags); if (marketRes.error) { ui.error(marketRes.error); return 1; }
+      return runIndicatorCommand({ input, barsPath: flagStr(flags, 'bars'), ticker: flagStr(flags, 'ticker'), days: flagInt(flags, 'days', 365), timeframe: flagStr(flags, 'timeframe', '1d')!, market: marketRes.market, parameters: jsonObjectFlag(flags, 'params'), output: flagStr(flags, 'out'), jsonOutput: flagBool(flags, 'json') }, VERSION);
+    }
+
+    case 'library':
+      return libraryCommand(rest[0], rest[1], flagStr(flags, 'out'), flagBool(flags, 'json'));
+
+    case 'strategies':
+      return strategiesCommand(rest[0], rest[1], flags, VERSION);
+
+    case 'runners':
+      return runnersCommand(rest[0], rest.slice(1), flags, VERSION);
+
+    case 'forward':
+      return runnersCommand('create', [], { ...flags, simulated: 'true' }, VERSION);
+
+    case 'ledger':
+      return ledgerCommand(flags, VERSION);
+
+    case 'verify': {
+      if (rest[0] !== 'publish') { ui.error('Usage: pn verify publish [--strategy <file-or-cloud>] [--ticker SPY]'); return 1; }
+      const strategyPath = resolveStrategyPath(flagStr(flags, 'strategy'));
+      if (!strategyPath) { ui.error('No strategy file or cloud strategy was provided.'); return 1; }
+      return verifyPublishCommand(strategyPath, flags, VERSION);
+    }
+
+    case 'augur':
+      return augurCommand(flags, VERSION);
 
     // ── Cloud library ──────────────────────────────────────────────
     case 'push': {
@@ -211,7 +310,7 @@ async function dispatchVerb(
       return pullCommand({ id: rest[0], out: flagStr(flags, 'out') }, VERSION);
     }
 
-    // ── Deploy (2.0 — October preview) ─────────────────────────────
+    // ── Alpaca Paper deployment ────────────────────────────────────
     case 'deploy': {
       // `pn run deploy stop <id>` — surface it before the strategy check.
       if (rest[0] === 'stop') {
@@ -221,10 +320,13 @@ async function dispatchVerb(
       }
       const strategyPath = resolveStrategyPath(flagStr(flags, 'strategy'));
       const ticker = flagStr(flags, 'ticker');
+      const isPaper = flagBool(flags, 'paper');
       const isLive = flagBool(flags, 'live');
-      if (!strategyPath || !ticker) {
-        ui.error('Usage: pn deploy [--strategy <file>] --ticker <symbol> --paper|--live');
+      if (!strategyPath || !ticker || isPaper === isLive) {
+        ui.error('Usage: pn deploy --strategy <cloud-name-or-id> --ticker <symbol> --paper');
         if (!strategyPath) ui.plain(`  --strategy defaults to ./${DEFAULT_STRATEGY_PATH} when omitted; none found in the current directory.`);
+        if (isPaper && isLive) ui.plain('  Choose exactly one execution mode; live trading is not available yet.');
+        if (!isPaper && !isLive) ui.plain('  Pass --paper. Live trading is planned for December 2026.');
         return 1;
       }
       return deployCommand({
@@ -232,18 +334,19 @@ async function dispatchVerb(
         ticker,
         timeframe: flagStr(flags, 'timeframe', '1d')!,
         mode: isLive ? 'live' : 'paper',
-        capital: flagInt(flags, 'capital', 10_000),
+        capital: flags.capital !== undefined ? Number(flags.capital) : undefined,
         stopLossPercent: flags['stop-loss-pct'] ? Number(flags['stop-loss-pct']) : undefined,
         takeProfitPercent: flags['take-profit-pct'] ? Number(flags['take-profit-pct']) : undefined,
         positionSizePercent: flags['position-size-pct'] ? Number(flags['position-size-pct']) : undefined,
-        yes: flagBool(flags, 'yes'),
+        maxOrderNotional: flags['max-order-notional'] !== undefined ? Number(flags['max-order-notional']) : undefined,
+        maxOrdersPerDay: flags['max-orders-per-day'] !== undefined ? Number(flags['max-orders-per-day']) : undefined,
+        dailyLossLimit: flags['daily-loss-limit'] !== undefined ? Number(flags['daily-loss-limit']) : undefined,
       }, VERSION);
     }
 
     default:
       ui.error(`Unknown verb: ${verb}`);
-      ui.plain('Try: pn <backtest|fetch|optimize|push|pull|deploy> …');
-      ui.plain('Or:  pn run <backtest|fetch|optimize|push|pull|deploy> …');
+      ui.plain('Try: pn <backtest|fetch|validate|analyze|debug|optimize|convert|indicator|library|strategies|runners|forward|verify|ledger|deploy> …');
       return 1;
   }
 }

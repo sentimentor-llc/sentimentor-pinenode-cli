@@ -18,13 +18,13 @@
 
 import { flagBool } from '../args.js';
 
-export type Market = 'stocks' | 'crypto' | 'forex' | 'indices';
+export type Market = 'stocks' | 'crypto' | 'forex' | 'indices' | 'futures';
 
-export const MARKETS: readonly Market[] = ['stocks', 'crypto', 'forex', 'indices'];
+export const MARKETS: readonly Market[] = ['stocks', 'crypto', 'forex', 'indices', 'futures'];
 
 /** All market flags EXCEPT stocks — stocks is the implicit default and
  *  has no explicit flag (adding one would just be noise). */
-const MARKET_FLAGS: readonly Exclude<Market, 'stocks'>[] = ['crypto', 'forex', 'indices'];
+const MARKET_FLAGS: readonly Exclude<Market, 'stocks'>[] = ['crypto', 'forex', 'indices', 'futures'];
 
 export interface MarketResolution {
   /** Successfully parsed market. */
@@ -53,7 +53,7 @@ export function resolveMarket(flags: Record<string, string>): MarketResolution {
     market: set[0],
     error:
       `Only one market flag may be set at a time. Got: ${set.map((m) => `--${m}`).join(', ')}.\n` +
-      `  Pick one of --crypto / --forex / --indices, or omit all to target stocks (default).`,
+      `  Pick one of --crypto / --forex / --indices / --futures, or omit all to target stocks (default).`,
   };
 }
 
@@ -67,4 +67,5 @@ export const MARKET_SYMBOL_HINT: Record<Market, string> = {
   crypto: 'e.g. BTCUSD, ETHUSD, SOLUSD (no X: prefix)',
   forex: 'e.g. EURUSD, USDJPY, GBPUSD (no C: prefix)',
   indices: 'e.g. SPX, NDX, DJI, VIX (no I: prefix)',
+  futures: 'e.g. ESZ6, NQZ6, CLX6 (no F: prefix)',
 };
